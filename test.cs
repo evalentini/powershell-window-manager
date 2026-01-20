@@ -81,6 +81,9 @@ public class User32v7 {
 	[DllImport("user32.dll")]
 	public static extern bool EnumWindows(EnumWindowsProc enumProc, IntPtr lParam);
 
+	[DllImport("user32.dll")]
+	public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+
 	public static string GetActiveWindowTitle() {
 		IntPtr hwnd = GetForegroundWindow();
 		StringBuilder sb = new StringBuilder(256);
@@ -127,10 +130,11 @@ public class User32v7 {
 		IntPtr hBitmap = CreateCompatibleBitmap(hdcWindow, width, height);
 		IntPtr hOld = SelectObject(hdcMem, hBitmap);
 
-		BitBlt(hdcMem, 0,0, width, height, hdcWindow, 0, 0, 0x00CC0020); //SRCCOPY
+		// PW_RENDERFULLCONTENT (2) works better with DWM composited windows
+		PrintWindow(hWnd, hdcMem, 2);
 
 		SelectObject(hdcMem, hOld);
-	
+
 		var bmp = System.Drawing.Image.FromHbitmap(hBitmap);
 
 		bmp.Save(filename);
@@ -139,8 +143,6 @@ public class User32v7 {
 		DeleteObject(hBitmap);
 		DeleteDC(hdcMem);
 		ReleaseDC(hWnd, hdcWindow);
-
-
 	}
 
 }
@@ -152,6 +154,17 @@ public class GetCurrentSessionWindowInfoCmdlet : Cmdlet {
 		foreach (var window in windows) {
 			WriteObject(window);
 		}
+	}
+}
+
+[Cmdlet(VerbsCommon.Set, "WindowForeground")]
+public class SetWindowForegroundCmdlet : Cmdlet {
+	[Parameter(Mandatory = true)]
+	public IntPtr Hwnd { get; set; }
+
+	protected override void ProcessRecord() {
+		bool result = User32v7.SetForegroundWindow(Hwnd);
+		WriteObject(result);
 	}
 }
 
@@ -174,5 +187,23 @@ public class ExportWindowImageCmdlet : Cmdlet {
 		WriteObject(string.Format("Saved to {0}", fullPath));
 	}
 
+}
+
+[Cmdlet(VerbsData.Export, "ActiveWindowImage")]
+public class ExportActiveWindowImageCmdlet : Cmdlet {
+	[Parameter(Mandatory = false)]
+	public string OutputPath { get; set; }
+
+	protected override void ProcessRecord() {
+		IntPtr hwnd = User32v7.GetForegroundWindow();
+		string fullPath = OutputPath;
+		if (string.IsNullOrEmpty(fullPath)) {
+			string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+			string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+			fullPath = System.IO.Path.Combine(docs, string.Format("screenshot_{0}.png", timestamp));
+		}
+		User32v7.CaptureWindow(hwnd, fullPath);
+		WriteObject(string.Format("Saved to {0}", fullPath));
+	}
 }
 
